@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VND · KRW 환율 계산기</title>
+<style>
+  :root { color-scheme: light; --ink:#202522; --muted:#778079; --line:#e7ebe7; --green:#16794b; --bg:#f7faf7; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:18px; font-family: -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; color:var(--ink); background:transparent; }
+  .card { max-width:520px; margin:auto; padding:22px; border:1px solid var(--line); border-radius:18px; background:#fff; box-shadow:0 5px 22px rgba(20,50,30,.05); }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:18px; }
+  h1 { font-size:18px; margin:0; letter-spacing:-.4px; }
+  .pill { font-size:11px; color:var(--green); background:#eaf6ef; padding:6px 9px; border-radius:30px; white-space:nowrap; }
+  .ratebox { background:var(--bg); border-radius:13px; padding:15px; margin-bottom:18px; }
+  .muted { color:var(--muted); font-size:12px; }
+  .rate { font-size:25px; font-weight:750; letter-spacing:-.7px; margin:5px 0; }
+  .fields { display:grid; gap:12px; }
+  label { display:block; color:var(--muted); font-size:12px; margin-bottom:7px; }
+  .inputwrap { display:flex; align-items:center; border:1px solid var(--line); border-radius:12px; padding:0 13px; }
+  input { width:100%; min-width:0; border:0; outline:0; padding:14px 0; font-size:21px; font-weight:650; color:var(--ink); background:transparent; }
+  .unit { color:var(--muted); font-size:13px; margin-left:8px; }
+  .result { background:#f0f8f3; border-color:#dceee2; }
+  .result input { color:var(--green); }
+  .actions { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:15px; }
+  button { border:1px solid var(--line); background:#fff; border-radius:9px; padding:9px 12px; color:var(--ink); cursor:pointer; font-size:12px; }
+  button:hover { background:var(--bg); }
+  #status { font-size:11px; color:var(--muted); text-align:right; }
+  .foot { margin-top:15px; font-size:10px; line-height:1.5; color:#929a94; }
+  .error { color:#b54747 !important; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="top">
+    <h1>베트남 동 · 원화 환율 계산기</h1>
+    <span class="pill">자동 환율 조회</span>
+  </div>
+  <div class="ratebox">
+    <div class="muted">현재 기준 환율</div>
+    <div class="rate" id="rate">환율 불러오는 중…</div>
+    <div class="muted" id="updated">최초 조회 중</div>
+  </div>
+  <div class="fields">
+    <div>
+      <label for="vnd">베트남 동 (VND)</label>
+      <div class="inputwrap">
+        <input id="vnd" type="number" min="0" step="any" value="500000" inputmode="decimal">
+        <span class="unit">₫</span>
+      </div>
+    </div>
+    <div>
+      <label for="krw">대한민국 원 (KRW)</label>
+      <div class="inputwrap result">
+        <input id="krw" type="text" readonly value="계산 중">
+        <span class="unit">원</span>
+      </div>
+    </div>
+  </div>
+  <div class="actions">
+    <button id="refresh" type="button">↻ 환율 새로 조회</button>
+    <div id="status" aria-live="polite">연결 중…</div>
+  </div>
+  <div class="foot">
+    ExchangeRate-API 공개 환율 데이터 기준 · 데이터는 통상 하루 1회 갱신됩니다.<br>
+    실제 카드사·은행 환전 및 결제 환율과 수수료는 다를 수 있습니다.
+    <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener" style="color:inherit">Rates By Exchange Rate API</a>
+  </div>
+</div>
+<script>
+(() => {
+  const vndInput = document.getElementById('vnd');
+  const krwInput = document.getElementById('krw');
+  const rateEl = document.getElementById('rate');
+  const updatedEl = document.getElementById('updated');
+  const statusEl = document.getElementById('status');
+  let rate = null;
+
+  const fmt = (n, digits=0) => new Intl.NumberFormat('ko-KR', {
+    maximumFractionDigits: digits,
+    minimumFractionDigits: 0
+  }).format(n);
+
+  function calculate() {
+    const amount = Number(vndInput.value);
+    krwInput.value = rate !== null && Number.isFinite(amount) && amount >= 0
+      ? fmt(amount * rate) : '—';
+  }
+
+  async function loadRate() {
+    statusEl.textContent = '환율 조회 중…';
+    statusEl.classList.remove('error');
+    try {
+      const response = await fetch('https://open.er-api.com/v6/latest/VND', {cache:'no-store'});
+      if (!response.ok) throw new Error('API 응답 오류');
+      const data = await response.json();
+      if (data.result !== 'success' || !data.rates || !data.rates.KRW) throw new Error('환율 데이터 없음');
+      rate = data.rates.KRW;
+      rateEl.textContent = `1 VND = ${fmt(rate, 6)} KRW`;
+      const stamp = data.time_last_update_utc
+        ? new Date(data.time_last_update_utc).toLocaleString('ko-KR', {dateStyle:'medium', timeStyle:'short'})
+        : '제공 시각 미확인';
+      updatedEl.textContent = `데이터 기준 시각: ${stamp}`;
+      statusEl.textContent = '정상 연결';
+      calculate();
+    } catch (e) {
+      statusEl.textContent = '조회 실패 · 다시 시도해 주세요';
+      statusEl.classList.add('error');
+      if (rate === null) rateEl.textContent = '환율을 불러오지 못했습니다';
+    }
+  }
+
+  vndInput.addEventListener('input', calculate);
+  document.getElementById('refresh').addEventListener('click', loadRate);
+  loadRate();
+  // Recheck periodically; the provider's underlying public data is generally updated daily.
+  setInterval(loadRate, 30 * 60 * 1000);
+})();
+</script>
+</body>
+</html>
